@@ -1,0 +1,51 @@
+# Rust & native build artifacts
+/target/
+/dist/
+/bin/
+/.coreml_cache/
+/.server_tmp/
+*.dylib
+
+# Local workspace agent configs & private fine-tuning scratch
+/AGENTS.md
+/CLAUDE.md
+/.okf/
+/modal_workers/
+/research/261205-non-plastic-relighting-finetune/
+
+# Node / Bun / Astryx UI
+/ui/node_modules/
+/ui/dist/
+/ui/.vite/
+
+# Python caches & local verifier DB
+__pycache__/
+*.pyc
+.pytest_cache/
+/verify_suite/dedupe.sqlite
+/verify_suite/__pycache__/
+
+# Large model weights & generated eval/media outputs (kept locally outside git)
+/models/*.onnx
+/models/*.onnx.data
+/models/*.dfm
+/models/liveportrait/
+/verify_suite/models/
+/eval/kyc_sessions/
+/eval/*.mp4
+/eval/*.jpg
+/eval/*.png
+/eval/*.json
+/experiments/
+/samples/paired_user_grids/
+/samples/gemini_*
+/samples/custom_ft*
+/samples/target3_no_glasses_train/
+/samples/target1_posebank/
+/samples/target3_posebank/
+
+# Environment & OS files
+.env
+.env.*
+.DS_Store
+*.log

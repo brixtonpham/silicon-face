@@ -1,0 +1,321 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Anti-Deepfake &amp; Camera-Injection Forensics Suite</title>
+  <style>
+    :root { --bg: #0f1115; --card: #171a21; --line: #272c38; --fg: #eef2f6; --muted: #8b95a7; --ok: #22c55e; --warn: #f59e0b; --bad: #ef4444; --acc: #3b82f6; }
+    * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Inter", sans-serif; }
+    body { margin: 0; background: var(--bg); color: var(--fg); min-height: 100vh; display: flex; flex-direction: column; align-items: center; padding: 24px; transition: background-color 70ms linear; }
+    .shell { width: 100%; max-width: 1020px; display: grid; grid-template-columns: 1.1fr 1fr; gap: 20px; }
+    .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 18px; }
+    h1 { margin: 0 0 6px; font-size: 19px; font-weight: 650; }
+    p.sub { margin: 0 0 14px; color: var(--muted); font-size: 13px; line-height: 1.45; }
+    .stage { position: relative; width: 100%; aspect-ratio: 4/3; background: #000; border-radius: 12px; overflow: hidden; }
+    video { width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1); }
+    .oval { position: absolute; inset: 12% 24%; border: 3px dashed rgba(255,255,255,0.65); border-radius: 50%; pointer-events: none; transition: border-color 120ms; }
+    .banner { position: absolute; bottom: 12px; left: 12px; right: 12px; background: rgba(0,0,0,0.76); padding: 8px 12px; border-radius: 8px; font-size: 13px; text-align: center; }
+    .row { display: flex; gap: 10px; margin-top: 12px; }
+    button, .file-btn { flex: 1; padding: 11px 14px; border: 0; border-radius: 10px; background: var(--acc); color: #fff; font-weight: 600; font-size: 13px; cursor: pointer; text-align: center; }
+    .file-btn { background: #262c3a; border: 1px solid var(--line); display: inline-flex; align-items: center; justify-content: center; }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
+    .chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0; }
+    .chip { font-size: 11px; padding: 4px 8px; border-radius: 999px; background: #10131a; border: 1px solid var(--line); color: var(--muted); }
+    pre { margin: 0; background: #0b0d12; border: 1px solid var(--line); border-radius: 10px; padding: 12px; font-size: 12px; overflow: auto; max-height: 520px; color: #cbd5e1; }
+    .pill { display: inline-block; padding: 4px 12px; border-radius: 999px; font-weight: 700; font-size: 12px; margin-bottom: 10px; }
+    .PASS { background: rgba(34,197,94,0.18); color: var(--ok); }
+    .REVIEW { background: rgba(245,158,11,0.18); color: var(--warn); }
+    .FAIL { background: rgba(239,68,68,0.18); color: var(--bad); }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <div class="card">
+      <h1>Anti-Deepfake &amp; Camera-Injection Forensics</h1>
+      <p class="sub">Local educational &amp; defensive research lab · Active Constraint Probing · rVFC Cadence · Closed-Loop Color Flash RTT · Zero-Diff Duplication · Shot-Noise &amp; DCT Blockiness · MiniFASNetV2 PAD · Deep-Fake-Detector-v2 ViT</p>
+      <div class="stage">
+        <video id="vid" autoplay playsinline muted></video>
+        <div class="oval" id="oval"></div>
+        <div class="banner" id="status">Run Live Browser Probe or upload an Offline Video / Image fixture</div>
+      </div>
+      <div class="row">
+        <button id="btn">Live Browser Probe + 3-Layer Anti-Deepfake</button>
+        <label class="file-btn">
+          Offline Video / Photo Audit
+          <input id="fileIn" type="file" accept="video/*,image/*" style="display:none" />
+        </label>
+      </div>
+      <div class="chips" id="probeChips"></div>
+    </div>
+    <div class="card">
+      <div id="badge"></div>
+      <pre id="out">Waiting for live browser probe or offline file audit...</pre>
+    </div>
+  </div>
+  <canvas id="cvs" width="640" height="480" style="display:none"></canvas>
+  <script>
+    const vid = document.getElementById('vid');
+    const cvs = document.getElementById('cvs');
+    const ctx = cvs.getContext('2d');
+    const btn = document.getElementById('btn');
+    const fileIn = document.getElementById('fileIn');
+    const statusEl = document.getElementById('status');
+    const outEl = document.getElementById('out');
+    const badgeEl = document.getElementById('badge');
+    const chipsEl = document.getElementById('probeChips');
+
+    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    function grabFrame(srcEl = vid) {
+      const w = srcEl.videoWidth || srcEl.naturalWidth || 640;
+      const h = srcEl.videoHeight || srcEl.naturalHeight || 480;
+      cvs.width = Math.min(w, 960);
+      cvs.height = Math.round(cvs.width * (h / Math.max(w, 1)));
+      ctx.drawImage(srcEl, 0, 0, cvs.width, cvs.height);
+      return cvs.toDataURL('image/jpeg', 0.92);
+    }
+
+    function getWebGLRenderer() {
+      try {
+        const c = document.createElement('canvas');
+        const gl = c.getContext('webgl') || c.getContext('experimental-webgl');
+        if (!gl) return '';
+        const dbg = gl.getExtension('WEBGL_debug_renderer_info');
+        return dbg ? String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) || '') : String(gl.getParameter(gl.RENDERER) || '');
+      } catch { return ''; }
+    }
+
+    async function measureRvfc(videoEl, sampleMs = 700) {
+      if (!('requestVideoFrameCallback' in HTMLVideoElement.prototype)) {
+        return { supported: false, frames: 0 };
+      }
+      return await new Promise((resolve) => {
+        const times = [];
+        const start = performance.now();
+        function cb(now, meta) {
+          times.push(meta.mediaTime * 1000.0 || now);
+          if (performance.now() - start < sampleMs && times.length < 30) {
+            videoEl.requestVideoFrameCallback(cb);
+          } else {
+            const dts = [];
+            for (let i = 1; i < times.length; i++) {
+              const dt = times[i] - times[i - 1];
+              if (dt > 0.1) dts.push(dt);
+            }
+            const mean = dts.length ? dts.reduce((a, b) => a + b, 0) / dts.length : 0;
+            const variance = dts.length ? dts.reduce((a, b) => a + (b - mean) ** 2, 0) / dts.length : 0;
+            resolve({
+              supported: true,
+              frames: times.length,
+              measured_fps: mean > 0 ? Number((1000.0 / mean).toFixed(2)) : 0,
+              dt_std_ms: Number(Math.sqrt(variance).toFixed(3)),
+            });
+          }
+        }
+        videoEl.requestVideoFrameCallback(cb);
+      });
+    }
+
+    async function runActiveConstraintProbe(track, videoEl) {
+      const beforeW = videoEl.videoWidth;
+      const beforeH = videoEl.videoHeight;
+      const targetW = beforeW > 800 ? 640 : 1280;
+      const targetH = beforeW > 800 ? 480 : 720;
+      const t0 = performance.now();
+      try {
+        await track.applyConstraints({ width: { ideal: targetW }, height: { ideal: targetH } });
+        await sleep(320);
+        const afterW = videoEl.videoWidth;
+        const afterH = videoEl.videoHeight;
+        const settleMs = Math.round(performance.now() - t0);
+        await track.applyConstraints({ width: { ideal: 1280 }, height: { ideal: 720 } }).catch(() => {});
+        await sleep(220);
+        return {
+          tested: true,
+          applied_ok: true,
+          before: `${beforeW}x${beforeH}`,
+          after: `${afterW}x${afterH}`,
+          pixel_dim_changed: (afterW !== beforeW) || (afterH !== beforeH),
+          settle_ms: settleMs,
+        };
+      } catch (e) {
+        return { tested: true, applied_ok: false, error: String(e), pixel_dim_changed: false };
+      }
+    }
+
+    async function measureFlashRttMs(videoEl, rgb) {
+      // Measure facial brightness baseline, flash screen, poll 20ms frames to detect reflection onset
+      const sampleMeanRgb = () => {
+        cvs.width = 160; cvs.height = 120;
+        ctx.drawImage(videoEl, 0, 0, 160, 120);
+        const d = ctx.getImageData(48, 28, 64, 64).data;
+        let r = 0, g = 0, b = 0, n = d.length / 4;
+        for (let i = 0; i < d.length; i += 4) { r += d[i]; g += d[i + 1]; b += d[i + 2]; }
+        return [r / n, g / n, b / n];
+      };
+      const base = sampleMeanRgb();
+      const t0 = performance.now();
+      document.body.style.backgroundColor = `rgb(${rgb[0]},${rgb[1]},${rgb[2]})`;
+      let bestRtt = null;
+      for (let i = 0; i < 16; i++) {
+        await sleep(22);
+        const cur = sampleMeanRgb();
+        const delta = Math.abs(cur[0] - base[0]) + Math.abs(cur[1] - base[1]) + Math.abs(cur[2] - base[2]);
+        if (delta >= 4.5) {
+          bestRtt = Math.round(performance.now() - t0);
+          break;
+        }
+      }
+      return bestRtt;
+    }
+
+    async function collectLayer1Signals(stream, videoEl) {
+      const track = stream.getVideoTracks()[0];
+      const settings = track.getSettings ? track.getSettings() : {};
+      const caps = track.getCapabilities ? track.getCapabilities() : {};
+      const devices = await navigator.mediaDevices.enumerateDevices();
+      const cams = devices.filter((d) => d.kind === 'videoinput').map((d) => ({ label: d.label, groupId: d.groupId.slice(0, 8) }));
+      const mics = devices.filter((d) => d.kind === 'audioinput').map((d) => d.groupId);
+      const gumStr = Function.prototype.toString.call(navigator.mediaDevices.getUserMedia);
+      const rvfc_metrics = await measureRvfc(videoEl, 650);
+      const constraint_probe = await runActiveConstraintProbe(track, videoEl);
+      return {
+        device_label: track.label || '',
+        all_cameras: cams,
+        group_id_paired_with_mic: Boolean(settings.groupId && mics.includes(settings.groupId)),
+        capability_keys: Object.keys(caps).length,
+        fps: settings.frameRate || 30,
+        width: settings.width || 0,
+        height: settings.height || 0,
+        user_agent: navigator.userAgent || '',
+        webgl_renderer: getWebGLRenderer(),
+        get_user_media_hooked: !gumStr.includes('[native code]'),
+        webdriver_detected: Boolean(navigator.webdriver),
+        rvfc_metrics,
+        constraint_probe,
+      };
+    }
+
+    function renderChips(items) {
+      chipsEl.innerHTML = items.map((t) => `<span class="chip">${t}</span>`).join('');
+    }
+
+    btn.onclick = async () => {
+      btn.disabled = true;
+      badgeEl.innerHTML = '';
+      try {
+        statusEl.textContent = '1/5 Requesting signed HMAC session...';
+        const sess = await (await fetch('/api/verify/session', { method: 'POST' })).json();
+        const stream = await navigator.mediaDevices.getUserMedia({ video: { width: 1280, height: 720, frameRate: 30 } });
+        vid.srcObject = stream;
+        await sleep(750);
+
+        statusEl.textContent = '2/5 Running Active Constraint Probe + rVFC cadence check...';
+        const client_signals = await collectLayer1Signals(stream, vid);
+        renderChips([
+          `Cam: ${client_signals.device_label || 'unknown'}`,
+          `rVFC: ${client_signals.rvfc_metrics.measured_fps || '?'} fps (σ=${client_signals.rvfc_metrics.dt_std_ms ?? '?'}ms)`,
+          `Probe: ${client_signals.constraint_probe.before}→${client_signals.constraint_probe.after}`,
+          `Caps: ${client_signals.capability_keys} keys`,
+        ]);
+
+        const neutral_frames = [];
+        const timestamps_ms = [];
+        statusEl.textContent = '3/5 Capturing neutral baseline frames...';
+        for (let i = 0; i < 4; i++) {
+          neutral_frames.push(grabFrame());
+          timestamps_ms.push(performance.now());
+          await sleep(160);
+        }
+
+        statusEl.textContent = '4/5 Running Closed-Loop 3D Color Flash (measuring ms RTT)...';
+        const flash_frames = [];
+        const rtts = [];
+        for (const c of sess.color_sequence) {
+          const rtt = await measureFlashRttMs(vid, c.rgb);
+          if (rtt !== null) rtts.push(rtt);
+          await sleep(140);
+          flash_frames.push(grabFrame());
+          timestamps_ms.push(performance.now());
+        }
+        if (rtts.length) {
+          client_signals.flash_rtt_ms = Math.round(rtts.reduce((a, b) => a + b, 0) / rtts.length);
+        }
+        document.body.style.backgroundColor = '';
+        stream.getTracks().forEach((t) => t.stop());
+
+        statusEl.textContent = '5/5 Running Server 3-Layer + Optical Forensics...';
+        const res = await (await fetch('/api/verify/submit', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            token: sess.token,
+            client_signals,
+            neutral_frames,
+            flash_frames,
+            timestamps_ms,
+          }),
+        })).json();
+
+        badgeEl.innerHTML = `<span class="pill ${res.decision || 'FAIL'}">${res.decision || 'FAIL'} · ${res.confidence_100 ?? 0}/100</span>`;
+        outEl.textContent = JSON.stringify(res, null, 2);
+        statusEl.textContent = `Done: ${res.decision} (${res.confidence_100}/100)`;
+      } catch (err) {
+        outEl.textContent = String(err);
+        statusEl.textContent = 'Error during forensic audit';
+      } finally {
+        document.body.style.backgroundColor = '';
+        btn.disabled = false;
+      }
+    };
+
+    // Offline Video / Photo Forensics Audit (no live camera injection needed)
+    fileIn.onchange = async (e) => {
+      const file = e.target.files?.[0];
+      e.target.value = '';
+      if (!file) return;
+      btn.disabled = true;
+      badgeEl.innerHTML = '';
+      try {
+        const url = URL.createObjectURL(file);
+        const frames = [];
+        const timestamps_ms = [];
+        if (file.type.startsWith('image/')) {
+          statusEl.textContent = `Analyzing offline photo: ${file.name}...`;
+          const im = new Image();
+          await new Promise((res, rej) => { im.onload = res; im.onerror = rej; im.src = url; });
+          frames.push(grabFrame(im));
+        } else {
+          statusEl.textContent = `Extracting 6 frames from offline video: ${file.name}...`;
+          const v = document.createElement('video');
+          v.muted = true; v.playsInline = true; v.src = url;
+          await new Promise((res, rej) => { v.onloadedmetadata = res; v.onerror = rej; });
+          const dur = Math.max(v.duration || 1, 0.5);
+          for (let i = 0; i < 6; i++) {
+            const t = Math.min(dur - 0.05, (i + 0.5) * (dur / 6));
+            v.currentTime = Math.max(0, t);
+            await new Promise((res) => { v.onseeked = res; });
+            frames.push(grabFrame(v));
+            timestamps_ms.push(Math.round(t * 1000));
+          }
+        }
+        URL.revokeObjectURL(url);
+        renderChips([`Offline file: ${file.name}`, `Frames: ${frames.length}`]);
+        const res = await (await fetch('/api/verify/offline', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ frames, timestamps_ms }),
+        })).json();
+        badgeEl.innerHTML = `<span class="pill ${res.decision || 'FAIL'}">${res.decision || 'FAIL'} · ${res.confidence_100 ?? 0}/100 (OFFLINE)</span>`;
+        outEl.textContent = JSON.stringify(res, null, 2);
+        statusEl.textContent = `Offline Audit Done: ${res.decision} (${res.confidence_100}/100)`;
+      } catch (err) {
+        outEl.textContent = String(err);
+        statusEl.textContent = 'Offline audit failed';
+      } finally {
+        btn.disabled = false;
+      }
+    };
+  </script>
+</body>
+</html>

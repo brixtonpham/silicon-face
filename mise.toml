@@ -1,0 +1,31 @@
+[tools]
+rust = "latest"
+bun = "latest"
+
+[tasks.check]
+description = "Run Rust tests, Astryx UI build, and astryx doctor"
+run = """
+cargo test --release
+cd ui && bun run build && bun run astryx doctor
+"""
+
+[tasks.test]
+description = "Run Rust unit tests"
+run = "cargo test --release"
+
+[tasks."ui-build"]
+description = "Typecheck and bundle the Astryx React/StyleX Studio UI"
+dir = "ui"
+run = "bun run build && bun run astryx doctor"
+
+[tasks.package]
+description = "Build release binary and package ad-hoc signed dist/Silicon-Face.app"
+run = "bash scripts/package_macos_app.sh && codesign --verify --deep --strict dist/Silicon-Face.app"
+
+[tasks."verify-tests"]
+description = "Run all 17 E2E defensive biometric & camera-injection self-tests"
+run = "python3 verify_suite/run_self_tests.py"
+
+[tasks."verify-server"]
+description = "Launch standalone defensive verification web suite on 127.0.0.1:8769"
+run = "python3 verify_suite/server.py --host 127.0.0.1 --port 8769"
